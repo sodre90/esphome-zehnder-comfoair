@@ -33,6 +33,7 @@ jobs:
           - tests/firmware/filter_lifetime.yml
           - tests/firmware/temperature_profile_mode.yml
           - tests/firmware/active_errors.yml
+          - tests/firmware/unit_info.yml
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Mock secrets.yaml from example

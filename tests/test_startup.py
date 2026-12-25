@@ -22,6 +22,7 @@ def run(climate):
     packages.append("filter_lifetime")
     packages.append("temperature_profile_mode")
     packages.append("active_errors")
+    packages.append("unit_info")
     bus =yaml.safe_load((ROOT / "packages/canbus.yml").read_text())["canbus"][0]
     bus.update(platform="test_canbus", id="test_bus")
     del bus["tx_pin"], bus["rx_pin"]
@@ -165,12 +166,12 @@ def run(climate):
                   "a multi-frame response lists each active error and sets the problem sensor");
 
             id(comfoair).request_active_errors();
-            bus.receive_active_errors(unit_to_us, std::vector<uint8_t>(32, 0));
+            bus.receive_multi_frame_reply(unit_to_us, std::vector<uint8_t>(32, 0));
             check(id(active_errors).state == "No active errors" && !id(has_active_errors).state,
                   "a response with no bits set means no active errors");
 
             id(comfoair).request_active_errors();
-            bus.receive_active_errors(unit_to_us, errors({36}));
+            bus.receive_multi_frame_reply(unit_to_us, errors({36}));
             check(id(active_errors).state == "36: Unknown error" && id(has_active_errors).state,
                   "an ID without a description is reported as unknown");
 
@@ -256,13 +257,59 @@ def run(climate):
             check(bus.sent.size() == 2 && bus.sent[1].can_data_length_code == 3 &&
                   bus.sent[1].data[0] == 0x80 && bus.sent[1].data[1] == 0x03 && bus.sent[1].data[2] == 0x01,
                   "a successful reset is followed by reading the active errors back");
-            bus.receive_active_errors(unit_to_us, std::vector<uint8_t>(32, 0));
+            bus.receive_multi_frame_reply(unit_to_us, std::vector<uint8_t>(32, 0));
             check(id(active_errors).state == "No active errors" && !id(has_active_errors).state,
                   "the read-back after a reset updates the entities");
             bus.sent.clear();
             id(reset_all_errors_button).press();
             bus.receive_frame(unit_to_us_error, std::vector<uint8_t>{0x0b});
             check(bus.sent.size() == 1, "a failed reset is not followed by a read-back");
+        '''},
+        {"lambda": rmi_ids + '''
+            using esphome::test_canbus::check;
+            auto &bus = *id(test_bus);
+            auto reply_with = [](const std::string &serial, std::vector<uint8_t> version, const std::string &model) {
+                std::vector<uint8_t> reply(serial.c_str(), serial.c_str() + serial.size() + 1);
+                reply.insert(reply.end(), version.begin(), version.end());
+                reply.insert(reply.end(), model.c_str(), model.c_str() + model.size() + 1);
+                return reply;
+            };
+            auto nothing_published = []() {
+                return !id(unit_serial_number).has_state() && !id(unit_firmware_version).has_state() &&
+                       !id(unit_model).has_state();
+            };
+            const auto valid = reply_with("BEA009999999999", {0x00, 0x10, 0x10, 0xc0}, "ComfoAir Q450 B R RF ST Quality");
+
+            bus.sent.clear();
+            id(read_unit_info).execute();
+            const std::vector<uint8_t> expected{0x02, 0x01, 0x01, 0x01, 0x13, 0x04, 0x06, 0x08};
+            check(bus.sent.size() == 1 &&
+                  std::vector<uint8_t>(bus.sent[0].data, bus.sent[0].data + bus.sent[0].can_data_length_code) == expected &&
+                  ((bus.sent[0].can_id >> 6) & 0x3f) == unit_node,
+                  "the unit information is read with a single GET frame to the unit");
+            bus.receive_frame(unit_to_us | (1u << 15), std::vector<uint8_t>{0x0b});
+            check(nothing_published(), "a rejected unit information read publishes nothing");
+
+            auto truncated = valid;
+            truncated.pop_back();
+            auto trailing = valid;
+            trailing.push_back(0x01);
+            for (const auto &reply : {std::vector<uint8_t>{}, std::vector<uint8_t>{0x00}, std::vector<uint8_t>(32, 0),
+                                      std::vector<uint8_t>{'B', 0x00, 0x00, 0x10, 0x10}, truncated, trailing}) {
+                id(read_unit_info).execute();
+                if (reply.size() <= 8)
+                    bus.receive_frame(unit_to_us, reply);
+                else
+                    bus.receive_multi_frame_reply(unit_to_us, reply);
+                check(nothing_published(), "a reply with another layout is not taken for the unit information");
+            }
+
+            id(read_unit_info).execute();
+            bus.receive_multi_frame_reply(unit_to_us, valid);
+            check(id(unit_serial_number).state == "BEA009999999999" && id(unit_firmware_version).state == "R1.4.0" &&
+                  id(unit_model).state == "ComfoAir Q450 B R RF ST Quality",
+                  "the unit information is decoded from a multi-frame reply");
+            check(zehnder_comfoair_q::decode_unit_version(0xc0102800) == "R1.10.0", "a two-digit minor version is decoded");
         '''},
         {"lambda": '''
             id(rmi_timeout_result) = 0;
@@ -277,7 +324,7 @@ def run(climate):
             bus.sent.clear();
             id(comfoair).request_active_errors();
             check(bus.sent.size() == 1, "a timed out request does not block the next one");
-            bus.receive_active_errors(unit_to_us, std::vector<uint8_t>(32, 0));
+            bus.receive_multi_frame_reply(unit_to_us, std::vector<uint8_t>(32, 0));
         '''},
         # A multi-frame reply that stops half way: it times out, publishes nothing and leaves nothing behind.
         {"lambda": rmi_ids + '''
@@ -305,7 +352,7 @@ def run(climate):
     if not climate:
         # Polling is scheduled by the component, independent of climate; keep the climate runs short.
         # First read after the given delay, then once per interval, with no read in between.
-        poll_response = f"id(test_bus).receive_active_errors(0x1f000000u | (0x2au << 6) | {unit_node}, std::vector<uint8_t>(32, 0));"
+        poll_response = f"id(test_bus).receive_multi_frame_reply(0x1f000000u | (0x2au << 6) | {unit_node}, std::vector<uint8_t>(32, 0));"
         actions.extend([
             {"lambda": '''
                 id(test_bus).sent.clear();

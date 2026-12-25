@@ -20,12 +20,12 @@ class TestCanbus : public canbus::Canbus {
     receive_frame((uint32_t(pdo) << 14) | 0x41, data);
   }
 
-  void receive_active_errors(uint32_t unit_to_us, const std::vector<uint8_t> &error_bits) {
+  void receive_multi_frame_reply(uint32_t unit_to_us, const std::vector<uint8_t> &payload) {
     const uint32_t multi_frame_flag = 1u << 14;
-    for (size_t offset = 0, block = 0; offset < error_bits.size(); offset += 7, block++) {
-      auto begin = error_bits.begin() + offset;
-      auto end = error_bits.begin() + std::min(offset + 7, error_bits.size());
-      std::vector<uint8_t> frame{uint8_t(block | (end == error_bits.end() ? 0x80 : 0))};
+    for (size_t offset = 0, block = 0; offset < payload.size(); offset += 7, block++) {
+      auto begin = payload.begin() + offset;
+      auto end = payload.begin() + std::min(offset + 7, payload.size());
+      std::vector<uint8_t> frame{uint8_t(block | (end == payload.end() ? 0x80 : 0))};
       frame.insert(frame.end(), begin, end);
       receive_frame(unit_to_us | multi_frame_flag, frame);
     }

@@ -152,6 +152,8 @@ Now when you go to the Home Assistant “Integrations” screen (under “Config
 
 To see the unit's active errors and warnings in Home Assistant, add `packages/active_errors.yml` to your package's `files:` list (or `!include` it in a CLI build). It is off unless you include it. See [`docs/active-errors.md`](docs/active-errors.md) for the entities, polling interval and language.
 
+Add `packages/unit_info.yml` as well to see the unit's firmware version, model and serial number. See [`docs/unit-info.md`](docs/unit-info.md).
+
 #### Sensors work but commands do nothing
 
 Commands go to CAN node 1. If your unit uses another node (the `Node:` number in the `comfoair_dump` lines of a `DEBUG` log, for the PDOs that carry your sensor values), add this to your configuration:

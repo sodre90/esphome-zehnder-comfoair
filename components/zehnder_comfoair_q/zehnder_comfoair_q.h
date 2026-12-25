@@ -2,6 +2,7 @@
 
 #include <esphome.h>
 #include "airflow_constraints.h"
+#include "unit_info.h"
 #include <cmath>
 #include "esphome/core/defines.h"
 #ifdef USE_ZEHNDER_ACTIVE_ERRORS

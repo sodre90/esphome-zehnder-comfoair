@@ -1,0 +1,46 @@
+# Opt-in; needs active_errors.yml, which compiles in the RMI layer and routes its replies.
+# Reads the unit's serial number, firmware version and model (see docs/unit-info.md).
+text_sensor:
+  - platform: template
+    id: unit_firmware_version
+    name: "Unit Firmware Version"
+    icon: mdi:chip
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: unit_model
+    name: "Unit Model"
+    icon: mdi:hvac
+    entity_category: diagnostic
+    update_interval: never
+
+  - platform: template
+    id: unit_serial_number
+    name: "Unit Serial Number"
+    icon: mdi:identifier
+    entity_category: diagnostic
+    update_interval: never
+
+script:
+  - id: read_unit_info
+    then:
+      - lambda: |-
+          // GET several properties of NODE (unit 1, subunit 1): 0x04 serial number, 0x06 firmware, 0x08 model
+          id(comfoair)->send_rmi_request({0x02, 0x01, 0x01, 0x01, 0x13, 0x04, 0x06, 0x08},
+            [](bool success, const std::vector<uint8_t> &response) {
+              const auto info = success ? zehnder_comfoair_q::parse_unit_info(response) : std::nullopt;
+              if (!info.has_value()) {
+                ESP_LOGW("comfoairq", "Failed to read the unit information");
+                return;
+              }
+              id(unit_serial_number).publish_state(info->serial_number);
+              id(unit_firmware_version).publish_state(info->firmware_version);
+              id(unit_model).publish_state(info->model);
+            });
+
+interval:
+  - interval: 1h
+    startup_delay: 20s
+    then:
+      - script.execute: read_unit_info
