@@ -148,7 +148,8 @@ save the file as UTF-8 and do not use `; ` inside a description, as it separates
 Requests go through a small queued request/response layer (`send_rmi_request`): requests
 are sent one at a time, multi-frame responses (up to 7 data bytes per frame, last frame
 flagged `0x80`) are reassembled in order, and a missing or out-of-order response, a
-protocol error response, or a 2 s timeout ends the request without publishing. Responses
+protocol error response, or a 2 s timeout ends the request without publishing. An active errors
+reply that is not 32 bytes long is the acknowledgement of another command and is not published either. Responses
 from the unit (`0x1F` prefix, request bit clear) are routed in by the CAN frame trigger in
 the package, and only those sent by `unit_node_id` (default 1) to `local_node_id` are used; responses are not correlated by RMI sequence number. Bit *n* of the response
 (least significant bit first) is error ID *n*.

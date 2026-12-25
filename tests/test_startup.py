@@ -165,12 +165,12 @@ def run(climate):
                   "a multi-frame response lists each active error and sets the problem sensor");
 
             id(comfoair).request_active_errors();
-            bus.receive_frame(unit_to_us, std::vector<uint8_t>(8, 0));
+            bus.receive_active_errors(unit_to_us, std::vector<uint8_t>(32, 0));
             check(id(active_errors).state == "No active errors" && !id(has_active_errors).state,
-                  "a single-frame response with no bits set means no active errors");
+                  "a response with no bits set means no active errors");
 
             id(comfoair).request_active_errors();
-            bus.receive_frame(unit_to_us, std::vector<uint8_t>{0, 0, 0, 0, 0x10, 0, 0, 0});
+            bus.receive_active_errors(unit_to_us, errors({36}));
             check(id(active_errors).state == "36: Unknown error" && id(has_active_errors).state,
                   "an ID without a description is reported as unknown");
 
@@ -178,6 +178,15 @@ def run(climate):
             bus.receive_frame(unit_to_us_error, std::vector<uint8_t>{0x0b});
             check(id(active_errors).state == "36: Unknown error",
                   "a RMI error response publishes nothing");
+
+            // The unit acknowledges a write too, and that reply can arrive before the errors do.
+            for (const auto &acknowledgement : {std::vector<uint8_t>{}, std::vector<uint8_t>{0x00}}) {
+                id(comfoair).request_active_errors();
+                id(comfoair).set_ventilation_level(zehnder_comfoair_q::VENTILATION_LEVEL_LOW);
+                bus.receive_frame(unit_to_us, acknowledgement);
+                check(id(active_errors).state == "36: Unknown error" && id(has_active_errors).state,
+                      "the acknowledgement of a write does not clear the active errors");
+            }
 
             // Requests are queued; responses for other nodes are ignored.
             int done = 0;
@@ -247,7 +256,7 @@ def run(climate):
             check(bus.sent.size() == 2 && bus.sent[1].can_data_length_code == 3 &&
                   bus.sent[1].data[0] == 0x80 && bus.sent[1].data[1] == 0x03 && bus.sent[1].data[2] == 0x01,
                   "a successful reset is followed by reading the active errors back");
-            bus.receive_frame(unit_to_us, std::vector<uint8_t>(8, 0));
+            bus.receive_active_errors(unit_to_us, std::vector<uint8_t>(32, 0));
             check(id(active_errors).state == "No active errors" && !id(has_active_errors).state,
                   "the read-back after a reset updates the entities");
             bus.sent.clear();
@@ -268,7 +277,7 @@ def run(climate):
             bus.sent.clear();
             id(comfoair).request_active_errors();
             check(bus.sent.size() == 1, "a timed out request does not block the next one");
-            bus.receive_frame(unit_to_us, std::vector<uint8_t>(8, 0));
+            bus.receive_active_errors(unit_to_us, std::vector<uint8_t>(32, 0));
         '''},
         # A multi-frame reply that stops half way: it times out, publishes nothing and leaves nothing behind.
         {"lambda": rmi_ids + '''
@@ -296,7 +305,7 @@ def run(climate):
     if not climate:
         # Polling is scheduled by the component, independent of climate; keep the climate runs short.
         # First read after the given delay, then once per interval, with no read in between.
-        poll_response = f"id(test_bus).receive_frame(0x1f000000u | (0x2au << 6) | {unit_node}, std::vector<uint8_t>(8, 0));"
+        poll_response = f"id(test_bus).receive_active_errors(0x1f000000u | (0x2au << 6) | {unit_node}, std::vector<uint8_t>(32, 0));"
         actions.extend([
             {"lambda": '''
                 id(test_bus).sent.clear();

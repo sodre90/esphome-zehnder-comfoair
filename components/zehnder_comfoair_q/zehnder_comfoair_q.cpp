@@ -18,6 +18,9 @@ namespace zehnder_comfoair_q
 #ifdef USE_ZEHNDER_ACTIVE_ERRORS
     // Home Assistant rejects entity states longer than 255 characters.
     static const size_t MAX_STATE_LENGTH = 255;
+
+    // GETACTIVEERRORS always returns one bit for each of the 256 error IDs.
+    static const size_t ACTIVE_ERRORS_LENGTH = 32;
 #endif // USE_ZEHNDER_ACTIVE_ERRORS
 
     void ZehnderComfoAirQ::setup()
@@ -302,7 +305,8 @@ namespace zehnder_comfoair_q
 
         this->send_rmi_request({RMI_CMD_GET_ACTIVE_ERRORS, RMI_UNIT_ERROR, 0x01 /* SubUnit */}, [this](bool success, const std::vector<uint8_t> &response)
                                {
-                                   if (!success)
+                                   // any other length is the acknowledgement of a write that crossed this read
+                                   if (!success || response.size() != ACTIVE_ERRORS_LENGTH)
                                    {
                                        ESP_LOGW(TAG, "Failed to retrieve active errors");
                                        return;
